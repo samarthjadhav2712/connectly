@@ -1,0 +1,8 @@
+node_modules
+tests
+.env
+.env.*
+!.env.example
+npm-debug.log
+vitest.config.js
+nodemon.json

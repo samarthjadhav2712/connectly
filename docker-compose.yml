@@ -1,0 +1,60 @@
+# Runs the whole app locally: frontend + backend + MongoDB + Redis.
+#   docker compose up --build      then open http://localhost:8080
+# Secrets (JWT_SECRET, STREAM_KEY, STREAM_SECRET) are read from backend/.env.
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    build: ./backend
+    image: connectly-backend:local
+    restart: unless-stopped
+    env_file: ./backend/.env
+    environment:
+      # Override the values in backend/.env so the containers talk to each other.
+      NODE_ENV: production
+      PORT: 5001
+      MONGO_URL: mongodb://mongo:27017/connectly
+      REDIS_URL: redis://redis:6379
+      FRONTEND_URL: http://localhost:8080
+      # Plain http on one host: cookies must not require HTTPS.
+      COOKIE_SECURE: "false"
+      COOKIE_SAMESITE: lax
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # No host port: the frontend's nginx forwards /api to it on the internal network.
+    # Health/metrics: docker compose exec backend wget -qO- localhost:5001/health/ready
+
+  frontend:
+    build: ./frontend
+    image: connectly-frontend:local
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8080:8080"
+
+volumes:
+  mongo-data:

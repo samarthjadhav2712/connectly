@@ -1,0 +1,17 @@
+# Non-secret settings for the backend. Secrets (JWT_SECRET, STREAM_KEY,
+# STREAM_SECRET) live in the "connectly-secrets" Secret, created by
+# scripts/k8s-secrets.sh and never committed to Git.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config
+data:
+  NODE_ENV: production
+  PORT: "5001"
+  MONGO_URL: mongodb://mongo:27017/connectly
+  REDIS_URL: redis://redis:6379
+  FRONTEND_URL: http://localhost
+  # Plain http on localhost: cookies must not require HTTPS.
+  COOKIE_SECURE: "false"
+  COOKIE_SAMESITE: lax
+  LOG_LEVEL: info

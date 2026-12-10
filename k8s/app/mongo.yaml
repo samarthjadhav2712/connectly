@@ -1,0 +1,77 @@
+# MongoDB: one pod with a persistent disk. A StatefulSet keeps the same
+# disk attached to the pod across restarts.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo
+spec:
+  clusterIP: None # "headless": a stable DNS name (mongo) for the StatefulSet
+  selector:
+    app: mongo
+  ports:
+    - name: mongo
+      port: 27017
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo-metrics
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9216"
+spec:
+  selector:
+    app: mongo
+  ports:
+    - name: metrics
+      port: 9216
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo
+spec:
+  serviceName: mongo
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongo
+  template:
+    metadata:
+      labels:
+        app: mongo
+    spec:
+      containers:
+        - name: mongo
+          image: mongo:7
+          ports:
+            - containerPort: 27017
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+          readinessProbe:
+            exec:
+              command: ["mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+        # Sidecar that turns MongoDB stats into Prometheus metrics.
+        - name: exporter
+          image: percona/mongodb_exporter:0.43
+          args: ["--mongodb.uri=mongodb://localhost:27017", "--compatible-mode", "--collector.diagnosticdata"]
+          ports:
+            - containerPort: 9216
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi

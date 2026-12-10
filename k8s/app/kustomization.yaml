@@ -1,0 +1,23 @@
+# Kustomize is built into kubectl (no Helm needed):
+#   kubectl apply -k k8s/app
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: connectly
+
+resources:
+  - namespace.yaml
+  - config.yaml
+  - mongo.yaml
+  - redis.yaml
+  - backend.yaml
+  - frontend.yaml
+  - ingress.yaml
+  - backup.yaml
+
+# The CI pipeline rewrites these tags to the Git commit SHA on every deploy.
+images:
+  - name: connectly-backend
+    newTag: dev # backend-tag
+  - name: connectly-frontend
+    newTag: dev # frontend-tag

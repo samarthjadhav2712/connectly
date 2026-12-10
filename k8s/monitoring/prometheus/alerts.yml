@@ -1,0 +1,58 @@
+# Alert rules. Firing alerts show up in Prometheus (Alerts tab) and Grafana.
+groups:
+  - name: connectly
+    rules:
+      - alert: BackendDown
+        expr: sum(up{service="backend"}) == 0 or absent(up{service="backend"})
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: No backend pod is answering /metrics
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_request_duration_seconds_count{status_code=~"5.."}[5m]))
+            / sum(rate(http_request_duration_seconds_count[5m])) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: More than 5% of API requests are failing with 5xx
+
+      - alert: SlowResponses
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: 95% of requests are slower than 1 second
+
+      - alert: ManyRateLimitedRequests
+        expr: sum(rate(http_request_duration_seconds_count{status_code="429"}[5m])) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Clients are hitting rate limits (possible abuse or limits too tight)
+
+      - alert: MongoDown
+        expr: mongodb_up == 0 or absent(mongodb_up)
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: MongoDB is unreachable
+
+      - alert: RedisDown
+        expr: redis_up == 0 or absent(redis_up)
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: Redis is unreachable (the app keeps working, without cache)
+
+      - alert: ContainerNearMemoryLimit
+        expr: |
+          max by (namespace, pod, container) (
+            container_memory_working_set_bytes{namespace="connectly", container!=""}
+              / (container_spec_memory_limit_bytes{namespace="connectly", container!=""} > 0)
+          ) > 0.9
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.pod }}/{{ $labels.container }} is above 90% of its memory limit"

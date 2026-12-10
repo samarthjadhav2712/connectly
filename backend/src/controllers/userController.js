@@ -1,141 +1,124 @@
+import mongoose from "mongoose";
 import FriendRequest from "../models/friendRequest.js";
 import User from "../models/user.js";
+import { HttpError } from "../lib/httpError.js";
+import { cached, cacheDel, keys } from "../lib/cache.js";
+import { friendRequestsTotal } from "../lib/metrics.js";
 
+// Only the fields the UI shows. Never the password or the friends list.
+const PUBLIC_PROFILE = "fullName profilePic nativeLanguage learningLanguage location bio";
+const CARD_PROFILE = "fullName profilePic nativeLanguage learningLanguage";
+
+const RECS_TTL = 60;
+const FRIENDS_TTL = 300;
+const DEFAULT_PAGE = 50;
+const MAX_PAGE = 100;
+
+// GET /api/users?limit=50&cursor=<lastUserId>
+// Still returns a plain array; pass the last item's _id as `cursor` for the next page.
 export async function getRecommendationUsers(req, res) {
-    // This function was already correct
-    try {
-        const currentUserId = req.user.id;
-        const currentUser = req.user;
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || DEFAULT_PAGE, 1), MAX_PAGE);
+    const cursor = mongoose.isValidObjectId(req.query.cursor) ? req.query.cursor : null;
 
-        const recommendedUsers = await User.find({
-            _id: { $ne: currentUserId, $nin: currentUser.friends },
+    const query = () => {
+        const filter = {
+            _id: { $nin: [req.user._id, ...(req.user.friends ?? [])] },
             isOnBoarded: true,
-        });
+        };
+        if (cursor) filter._id.$lt = new mongoose.Types.ObjectId(cursor);
+        return User.find(filter).select(PUBLIC_PROFILE).sort({ _id: -1 }).limit(limit).lean();
+    };
 
-        res.status(200).json(recommendedUsers);
+    // Only the default first page is cached; that's what the home screen loads.
+    const users =
+        !cursor && limit === DEFAULT_PAGE ? await cached(keys.recommendations(req.user.id), RECS_TTL, query) : await query();
+
+    res.status(200).json(users);
+}
+
+export async function getMyFriends(req, res) {
+    const friends = await cached(keys.friends(req.user.id), FRIENDS_TTL, async () => {
+        const user = await User.findById(req.user._id).select("friends").populate("friends", CARD_PROFILE).lean();
+        return user?.friends ?? [];
+    });
+    res.status(200).json(friends);
+}
+
+export async function sendFriendRequest(req, res) {
+    const myId = req.user.id;
+    const { id: recipientId } = req.params;
+
+    if (myId === recipientId) throw new HttpError(400, "You cant send friend request to yourself");
+
+    const recipient = await User.findById(recipientId).select("friends").lean();
+    if (!recipient) throw new HttpError(404, "Recipient not found !");
+
+    if (recipient.friends.some((f) => String(f) === myId)) {
+        throw new HttpError(400, "you are already friends with this user");
+    }
+
+    const existingRequest = await FriendRequest.exists({
+        $or: [
+            { sender: myId, recipient: recipientId },
+            { sender: recipientId, recipient: myId },
+        ],
+    });
+    if (existingRequest) throw new HttpError(400, "A friend request already exists between you and this user");
+
+    let friendRequest;
+    try {
+        friendRequest = await FriendRequest.create({ sender: myId, recipient: recipientId });
     } catch (err) {
-        console.log("Error in getRecommendationUsers controller: ", err.message);
-        res.status(500).json({ message: "Internal server Error" });
+        if (err.code === 11000) throw new HttpError(400, "A friend request already exists between you and this user");
+        throw err;
     }
+
+    friendRequestsTotal.inc({ event: "sent" });
+    res.status(201).json(friendRequest);
 }
 
-export async function getMyFriends(req, res) { // FIX: Swapped req and res
-    try {
-        const user = await User.findById(req.user.id).select("friends").populate("friends", "fullName profilePic nativeLanguage learningLanguage");
+export async function acceptFriendRequest(req, res) {
+    const friendRequest = await FriendRequest.findById(req.params.id).lean();
+    if (!friendRequest) throw new HttpError(404, "Friend request not found");
 
-        res.status(200).json(user.friends);
+    if (String(friendRequest.recipient) !== req.user.id) {
+        throw new HttpError(403, "You are not authorized to accept this request");
     }
-    catch (error) {
-        console.error("Error in getMyFriends controller", error.message);
-        res.status(500).json({ message: "Internal Server Error" });
-    }
+    if (friendRequest.status !== "pending") throw new HttpError(400, "Friend request already accepted");
+
+    const { sender, recipient } = friendRequest;
+
+    // Add the friendship first. $addToSet is idempotent, so a retry or a
+    // concurrent double-accept can never create duplicates, and if the
+    // process dies before the status update the request simply stays
+    // pending and can be accepted again. No transaction (or replica set) needed.
+    await User.bulkWrite([
+        { updateOne: { filter: { _id: sender }, update: { $addToSet: { friends: recipient } } } },
+        { updateOne: { filter: { _id: recipient }, update: { $addToSet: { friends: sender } } } },
+    ]);
+    await FriendRequest.updateOne({ _id: friendRequest._id, status: "pending" }, { status: "accepted" });
+
+    await cacheDel(
+        ...[sender, recipient].flatMap((id) => [keys.authUser(id), keys.friends(id), keys.recommendations(id)])
+    );
+
+    friendRequestsTotal.inc({ event: "accepted" });
+    res.status(200).json({ message: "Friend request accepted" });
 }
 
-export async function sendFriendRequest(req, res) { // FIX: Swapped req and res
-    try {
-        const myId = req.user.id;
-        const { id: recipientId } = req.params;
-
-        if (myId === recipientId) {
-            return res.status(400).json({ message: "You cant send friend request to yourself" });
-        }
-
-        const recipient = await User.findById(recipientId);
-        if (!recipient) {
-            return res.status(404).json({ message: "Recipient not found !" });
-        }
-
-        if (recipient.friends.includes(myId)) {
-            return res.status(400).json({ message: "you are already friends with this user" });
-        }
-
-        // check if request already exists
-        const existingRequest = await FriendRequest.findOne({
-            $or: [
-                { sender: myId, recipient: recipientId },
-                { sender: recipientId, recipient: myId },
-            ],
-        });
-
-        if (existingRequest) {
-            return res.status(400).json({ message: "A friend request already exists between you and this user " });
-        }
-
-        const friendRequest = await FriendRequest.create({ sender: myId, recipient: recipientId });
-
-        res.status(201).json(friendRequest);
-    }
-    catch (err) {
-        console.error("Error in sendFriendRequest controller", err.message);
-        res.status(500).json({ message: "Internal server error " });
-    }
+export async function getFriendRequests(req, res) {
+    const [incomingReqs, acceptedReqs] = await Promise.all([
+        FriendRequest.find({ recipient: req.user._id, status: "pending" }).populate("sender", CARD_PROFILE).lean(),
+        FriendRequest.find({ sender: req.user._id, status: "accepted" })
+            .populate("recipient", "fullName profilePic")
+            .lean(),
+    ]);
+    res.status(200).json({ incomingReqs, acceptedReqs });
 }
 
-export async function acceptFriendRequest(req, res) { // FIX: Swapped req and res
-    try {
-        const { id: requestId } = req.params;
-        const friendRequest = await FriendRequest.findById(requestId);
-
-        if (!friendRequest) return res.status(404).json({ message: "Friend request not found" });
-
-        // verify the current user is the recipient 
-        if (friendRequest.recipient.toString() != req.user.id) {
-            return res.status(403).json({ message: "You are not authorized to accept this request" });
-        }
-
-        friendRequest.status = "accepted";
-        await friendRequest.save();
-
-        // add each user to the other's friends array
-        // $addToSet : adds elements to an array only if they do not already exists .
-
-        await User.findByIdAndUpdate(friendRequest.sender, {
-            $addToSet: { friends: friendRequest.recipient },
-        })
-
-        await User.findByIdAndUpdate(friendRequest.recipient, {
-            $addToSet: { friends: friendRequest.sender },
-        })
-
-        res.status(200).json({ message: "Friend request accepted" });
-    }
-    catch (err) {
-        console.error("Error in accepting the friend request ", err.message);
-        res.status(500).json({ message: "Internal server error" });
-    }
-}
-
-export async function getFriendRequests(req, res) { // FIX: Swapped req and res
-    try {
-        const incomingReqs = await FriendRequest.find({
-            recipient: req.user.id,
-            status: "pending",
-        }).populate("sender", "fullName profilePic nativeLanguage learningLanguage");
-
-        const acceptedReqs = await FriendRequest.find({
-            sender: req.user.id,
-            status: "accepted",
-        }).populate("recipient", "fullName profilePic");
-
-        res.status(200).json({ incomingReqs, acceptedReqs });
-    }
-    catch (err) {
-        console.log("Error in getPendingFriendRequests controller", err.message);
-        res.status(500).json({ message: "Internal server error" });
-    }
-}
-
-export async function getOutgoingFriendReqs(req, res) { // FIX: Swapped req and res
-    try {
-        const outgoingRequests = await FriendRequest.find({
-            sender: req.user.id,
-            status: "pending",
-        }).populate("recipient", "fullName profilePic nativeLanguage learningLanguage");
-
-        res.status(200).json(outgoingRequests);
-    }
-    catch (err) {
-        console.log("Error in getOutgoingFriendReqs controller", err.message);
-        res.status(500).json({ message: "Internal server Error" });
-    }
+export async function getOutgoingFriendReqs(req, res) {
+    const outgoingRequests = await FriendRequest.find({ sender: req.user._id, status: "pending" })
+        .populate("recipient", CARD_PROFILE)
+        .lean();
+    res.status(200).json(outgoingRequests);
 }

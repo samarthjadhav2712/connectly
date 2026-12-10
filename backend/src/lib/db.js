@@ -1,11 +1,14 @@
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
+import { config } from "../config/env.js";
+import { logger } from "./logger.js";
 
-export const connectDB = async () => {
-    try {
-        const conn = await mongoose.connect(process.env.MONGO_URL);
-        console.log("MongoDB connected:", conn.connection.host);
-    } catch (error) {
-        console.error('MongoDB connection error:', error);
-        process.exit(1); // 1 means failure
-    }
-};
+export async function connectDB(url = config.MONGO_URL) {
+    const conn = await mongoose.connect(url, {
+        maxPoolSize: 20,
+        serverSelectionTimeoutMS: 10_000,
+    });
+    logger.info({ host: conn.connection.host }, "MongoDB connected");
+    return conn;
+}
+
+export const isDbReady = () => mongoose.connection.readyState === 1;

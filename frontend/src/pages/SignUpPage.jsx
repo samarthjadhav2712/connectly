@@ -1,138 +1,128 @@
-import React from 'react'
-import { useState } from 'react'
-import {ShieldCheck} from "lucide-react"
-import { Link } from 'react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { signup } from '../lib/api'
+import { useState } from "react";
+import { Link } from "react-router";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ArrowRightIcon, LoaderIcon, MailIcon, UserIcon } from "lucide-react";
+import { signup } from "../lib/api";
+import AuthShell from "../components/AuthShell";
+import { Field, FormError, PasswordInput } from "../components/ui/Field";
 
 const SignUpPage = () => {
-  const [signupData , setsignupData] = useState({
-    fullName : "",
-    email : "",
-    password : "",
+  const [signupData, setsignupData] = useState({
+    fullName: "",
+    email: "",
+    password: "",
   });
 
   const queryClient = useQueryClient();
 
-  const {mutate:signupMutation , isPending , error} = useMutation({
-    mutationFn:signup,
-    onSuccess : () => queryClient.invalidateQueries({queryKey : ["authUser"]}),
+  const { mutate: signupMutation, isPending, error } = useMutation({
+    mutationFn: signup,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["authUser"] }),
   });
 
-  const handleSignUp = (e) =>{
+  const handleSignUp = (e) => {
     e.preventDefault();
     signupMutation(signupData);
-  }
+  };
+
+  const pwLength = signupData.password.length;
 
   return (
-    <div className='h-screen flex items-center justify-center p-4 sm:p-6 md:p-8' data-theme = "forest">
-      <div className='border border-primary/25 flex flex-col lg:flex-row w-full max-w-5xl mx-auto bg-base-100 rounded-xl shadow-lg overflow-hidden'>
-        {/* SIGNUP FORM - LEFT SIDE */}
-        <div className='w-full lg:w-1/2 p-4 sm:p-8 flex flex-col'>
-        {/*logo */}
-        <div className='mb-4 flex items-center justify-start gap-2'>
-        <ShieldCheck className='size-9 text-primary'/>
-        <span className='text-3xl font-bold font-mono bg-clip-text text-transparent bg-gradient-to-r from-primary to-secondary tracking-wider'>
-        Connectly
-        </span>
-        </div>
+    <AuthShell
+      title="Create your account"
+      subtitle="Join Connectly and start practising with native speakers today. It's free."
+      footer={
+        <>
+          Already have an account?{" "}
+          <Link to="/login" className="font-medium text-base-content underline-offset-4 hover:underline">
+            Sign in
+          </Link>
+        </>
+      }
+    >
+      <form onSubmit={handleSignUp} className="space-y-5">
+        <Field label="Full name" icon={UserIcon}>
+          {(a11y) => (
+            <input
+              {...a11y}
+              type="text"
+              autoComplete="name"
+              placeholder="Alex Kim"
+              className="input input-bordered w-full pl-10"
+              value={signupData.fullName}
+              onChange={(e) => setsignupData({ ...signupData, fullName: e.target.value })}
+              required
+              autoFocus
+            />
+          )}
+        </Field>
 
-      {/*SIGNUP FORM */}
-        <div className='w-full'>
-          <form onSubmit={handleSignUp}>
-            <div className='space-y-4'>
-            <div>
-              <h2 className='text-xl font-semibold'>Create an Account</h2>
-              <p className='text-sm opacity-70'>Join Connectly and start your language learning adventure</p>
-            </div>
+        <Field label="Email" icon={MailIcon}>
+          {(a11y) => (
+            <input
+              {...a11y}
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              className="input input-bordered w-full pl-10"
+              value={signupData.email}
+              onChange={(e) => setsignupData({ ...signupData, email: e.target.value })}
+              required
+            />
+          )}
+        </Field>
 
-            <div className='space-y-3'>
-              {/*Full Name */}
-              <div className='form-control w-full'>
-                <label className='label'>
-                  <span className='label-text'>Full Name</span>
-                </label>
-                <input type="text" placeholder='John Doe' className='input input-bordered w-full' value={signupData.fullName} onChange={(e)=>setsignupData({...signupData , fullName: e.target.value})} required/>
+        <Field label="Password" hint="At least 6 characters.">
+          {(a11y) => (
+            <>
+              <PasswordInput
+                {...a11y}
+                autoComplete="new-password"
+                placeholder="••••••••"
+                value={signupData.password}
+                onChange={(e) => setsignupData({ ...signupData, password: e.target.value })}
+                required
+              />
+              <div className="mt-2 flex gap-1" aria-hidden="true">
+                {[2, 4, 6, 10].map((step) => (
+                  <span
+                    key={step}
+                    className={`h-1 flex-1 rounded-full transition-colors duration-300 ${
+                      pwLength >= step ? (pwLength >= 6 ? "bg-primary" : "bg-warning") : "bg-base-content/10"
+                    }`}
+                  />
+                ))}
               </div>
+            </>
+          )}
+        </Field>
 
-            {/*Email */}
-              <div className='form-control w-full'>
-                <label className='label'>
-                  <span className='label-text'>Email</span>
-                </label>
-                <input type="text" placeholder='john@gmail.com' className='input input-bordered w-full' value={signupData.email} onChange={(e)=>setsignupData({...signupData , email: e.target.value})} required/>
-              </div>
+        <FormError>{error && (error.response?.data?.message || error.message)}</FormError>
 
-              {/*Password */}
-              <div className='form-control w-full'>
-                <label className='label'>
-                  <span className='label-text'>Password</span>
-                </label>
-                <input type="password" placeholder='*********' className='input input-bordered w-full' value={signupData.password} onChange={(e)=>setsignupData({...signupData , password: e.target.value})} required/>
-                <p className='text-xs opacity-70 mt-1'>
-                  Password must be at least 6 characters long
-                </p>
-              </div>
+        <label className="flex cursor-pointer items-start gap-3 text-sm text-muted">
+          <input type="checkbox" className="checkbox checkbox-sm checkbox-primary mt-0.5 rounded-md" required />
+          <span className="leading-5">
+            I agree to the <span className="text-base-content">terms of service</span> and{" "}
+            <span className="text-base-content">privacy policy</span>.
+          </span>
+        </label>
 
-            {/*Error message if any ... */}
-              {error && (
-                <div className='alert alert-error mb-2'>
-                 <span>{error.response?.data?.message || error.message}</span>
-                </div>
-              )}
+        <button className="btn btn-primary btn-lg group w-full" type="submit" disabled={isPending}>
+          {isPending ? (
+            <>
+              <LoaderIcon className="size-4 animate-spin" />
+              Creating account…
+            </>
+          ) : (
+            <>
+              Create account
+              <ArrowRightIcon className="size-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+            </>
+          )}
+        </button>
+      </form>
+    </AuthShell>
+  );
+};
 
-              {/*Terms & condition */}
-               <div className='form-control'>
-                <label className='label curson-pointer justify-start gap-2'>
-                  <input type="checkbox" className='checkbox checkbox-sm' required/>
-                  <span className='text-sm leading-tight'>
-                    I agree to the {" "}
-                    <span className='text-primary hover:underline'> terms of service</span> and {" "}
-                    <span className='text-primary hover:underline'>privacy policy</span>
-                  </span>
-                </label>
-              </div>
-            </div>
-            
-            <button className='btn btn-primary w-full' type='submit'>
-              {isPending ? (
-                <>
-                  <span className='loading loading-spinner loading-xs'></span>
-                  Loading...
-                </>
-              ):("Create Account")
-              }
-              </button>
-
-            <div className='text-center mt-4'>
-              <p className='text-sm'>
-                Already have an account ?{" "}
-                <Link to="/login" className="text-primary hover:underline"> Sign in </Link>
-              </p>
-            </div>
-          </div>
-          </form>
-        </div>
-
-        </div>
-
-        {/* SIGNUP FORM - RIGHT SIDE */}
-        <div className='hidden lg:flex w-full lg:w-1/2 bg-primary/10 items-center justify-center'>
-          <div className='max-w-md p-10'>
-            <div className='relative aspect-square max-w-sm mx-auto'>
-              <img src="/video.png" alt="language connection illustration" className='w-full h-full'/>
-            </div>
-            <div className='text-center space-y-3 mt-6'>
-              <h2 className='text-xl font-semibold'>Connect with Language partners worldwide</h2>
-              <p className='opacity-70'>
-                Practice conversations , make friends , and improve your language skills together
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-export default SignUpPage
+export default SignUpPage;

@@ -1,31 +1,18 @@
-import {StreamChat} from "stream-chat"
-import "dotenv/config"
+import { StreamChat } from "stream-chat";
+import { config } from "../config/env.js";
+import { logger } from "./logger.js";
 
-const apiKey = process.env.STREAM_KEY;
-const apiSecret = process.env.STREAM_SECRET;
+const streamClient = StreamChat.getInstance(config.STREAM_KEY, config.STREAM_SECRET);
 
-if(!apiKey || !apiSecret){
-    console.error("Stream API Key or Secret is missing");
+// Stream sync is best-effort: a Stream outage must not block sign-up or onboarding.
+export async function upsertStreamUser(user) {
+    try {
+        await streamClient.upsertUsers([
+            { id: user._id.toString(), name: user.fullName, image: user.profilePic || "" },
+        ]);
+    } catch (err) {
+        logger.error({ err: err.message, userId: user._id.toString() }, "Stream user upsert failed");
+    }
 }
 
-const streamClient = StreamChat.getInstance(apiKey , apiSecret);
-
-export const upsertStreamUser = async(userData) =>{
-    try{
-        await streamClient.upsertUsers(userData);
-        return userData;
-    }
-    catch(error){
-        console.log("Error upserting Stream User ! " , error);
-    }
-};
-
-export const generateStreamToken = (userId) => {
-    try{
-        const userIdStr = userId.toString();
-        return streamClient.createToken(userIdStr);
-    }
-    catch(err){
-        console.error("Error generating Stream Token " , err);
-    }
-};
+export const generateStreamToken = (userId) => streamClient.createToken(userId.toString());

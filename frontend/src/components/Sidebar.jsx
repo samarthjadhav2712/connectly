@@ -1,66 +1,92 @@
-import { Link, useLocation } from "react-router"; 
-import useAuthUser from '../hooks/useAuthUser';
-import { HomeIcon, UsersIcon, BellIcon, ShieldCheck } from 'lucide-react';
-import { getAvatarSrc } from "../lib/avatar";
+import { Link, useLocation } from "react-router";
+import { motion } from "framer-motion";
+import { LogOutIcon } from "lucide-react";
+import useAuthUser from "../hooks/useAuthUser";
+import useFriendRequests from "../hooks/useFriendRequests";
+import useLogout from "../hooks/useLogout";
+import Logo from "./ui/Logo";
+import Avatar from "./ui/Avatar";
+import LanguageFlag from "./LanguageFlag";
+import { NAV_ITEMS, isActivePath } from "./navigation";
+import { capitalize } from "../lib/format";
+import { spring } from "../lib/motion";
 
 const Sidebar = () => {
-    const { authUser } = useAuthUser();
-    const location = useLocation();
-    const currentPath = location.pathname;
+  const { authUser } = useAuthUser();
+  const { pathname } = useLocation();
+  const { data } = useFriendRequests();
+  const { logout, isLoggingOut } = useLogout();
+  const requestCount = data?.incomingReqs?.length || 0;
 
-    return (
-        // FIX 1: Changed "hidden lg-flex" to "hidden lg:flex"
-        <div className='w-64 bg-base-200 border-r border-base-300 hidden lg:flex flex-col h-screen sticky top-0'>
-            <div className='p-5 border-b border-base-300'>
-                {/* FIX 3: Changed "fkex" to "flex" */}
-                <Link to="/" className='flex items-center gap-2.5'>
-                    <ShieldCheck className='size-9 text-primary' />
-                    <span className='text-3xl font-bold font-mono bg-clip-text text-transparent bg-gradient-to-r from-primary to-secondary tracking-wide'>
-                        Connectly
+  return (
+    <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r hairline bg-base-200/40 lg:flex">
+      <div className="flex h-16 items-center px-5">
+        <Logo />
+      </div>
+
+      <nav aria-label="Primary" className="flex-1 px-3 pt-2">
+        <p className="eyebrow px-3 pb-2">Workspace</p>
+        <ul className="space-y-0.5">
+          {NAV_ITEMS.map(({ to, label, icon: Icon, badge }) => {
+            const active = isActivePath(pathname, to);
+            return (
+              <li key={to}>
+                <Link
+                  to={to}
+                  aria-current={active ? "page" : undefined}
+                  className={`relative flex h-9 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors duration-150
+                    ${active ? "text-base-content" : "text-base-content/60 hover:text-base-content"}`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="sidebar-active"
+                      transition={spring}
+                      className="absolute inset-0 rounded-lg border hairline bg-base-content/[0.06]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <Icon className={`relative size-[18px] ${active ? "text-primary" : ""}`} strokeWidth={1.75} />
+                  <span className="relative flex-1">{label}</span>
+                  {badge === "requests" && requestCount > 0 && (
+                    <span className="relative grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 font-mono text-2xs font-medium text-primary-content">
+                      {requestCount}
                     </span>
+                  )}
                 </Link>
-            </div>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
 
-            <aside className='flex flex-col flex-1'>
-                <nav className='flex-1 p-4 space-y-1'>
-                    <Link to="/" className={`btn btn-ghost justify-start w-full gap-3 px-3 normal-case ${currentPath === "/" ? "btn-active" : ""}`}>
-                        <HomeIcon className="size-5 text-base-content opacity-70"></HomeIcon>
-                        <span>Home</span>
-                    </Link>
-
-                    <Link to="/friends" className={`btn btn-ghost justify-start w-full gap-3 px-3 normal-case ${currentPath === "/friends" ? "btn-active" : ""}`}>
-                        <UsersIcon className="size-5 text-base-content opacity-70"></UsersIcon>
-                        <span>Friends</span>
-                    </Link>
-
-                    <Link to="/notifications" className={`btn btn-ghost justify-start w-full gap-3 px-3 normal-case ${currentPath === "/notifications" ? "btn-active" : ""}`}>
-                        <BellIcon className="size-5 text-base-content opacity-70"></BellIcon>
-                        <span>Notifications</span>
-                    </Link>
-                </nav>
-
-                {/*USER PROFILE SECTION */}
-                <div className='p-4 border-t border-base-300 mt-auto'>
-                    <div className='flex items-center gap-3'>
-                        <div className='avatar'>
-                            <div className='w-10 rounded-full'>
-                                <img src={getAvatarSrc(authUser)} alt="User Avatar" />
-                            </div>
-                        </div>
-                        <div className='flex-1'>
-                            <p className='font-semibold text-sm'>
-                                {authUser?.fullName}
-                            </p>
-                            <p className='text-xs text-success flex items-center gap-1'>
-                                <span className='size-2 rounded-full bg-success inline-block'></span>
-                                Online
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            </aside>
+      <div className="m-3 rounded-xl border hairline bg-base-100/60 p-3">
+        <div className="flex items-center gap-3">
+          <Avatar user={authUser} size="md" online />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium">{authUser?.fullName}</p>
+            {authUser?.learningLanguage ? (
+              <p className="mt-0.5 flex items-center gap-1.5 text-xs text-subtle">
+                <LanguageFlag language={authUser.learningLanguage} />
+                <span className="truncate">Learning {capitalize(authUser.learningLanguage)}</span>
+              </p>
+            ) : (
+              <p className="mt-0.5 text-xs text-success">Online</p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={logout}
+            disabled={isLoggingOut}
+            className="icon-btn size-8"
+            aria-label="Sign out"
+            title="Sign out"
+          >
+            <LogOutIcon className="size-4" strokeWidth={1.75} />
+          </button>
         </div>
-    );
+      </div>
+    </aside>
+  );
 };
 
 export default Sidebar;

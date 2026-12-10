@@ -1,10 +1,33 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="midnight">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>frontend</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Connectly — Learn languages face to face</title>
+    <meta
+      name="description"
+      content="Connectly pairs you with native speakers who want to learn your language. Chat in real time, jump on HD video calls, and grow fluent together."
+    />
+    <meta name="theme-color" content="#0A0A0D" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap"
+      rel="stylesheet"
+    />
+
+    <script>
+      // Apply the saved theme before first paint to avoid a flash of the wrong theme.
+      (function () {
+        try {
+          var t = (localStorage.getItem("connectly-theme") || "").toLowerCase();
+          var ok = ["midnight","daylight","night","dim","nord","coffee","winter","business","lofi","forest"];
+          document.documentElement.setAttribute("data-theme", ok.indexOf(t) > -1 ? t : "midnight");
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -1,12 +1,14 @@
-const NoFriendsFound = () => {
-  return (
-    <div className='card bg-base-200 p-6 text-center'>
-        <h3 className='font-semibold text-lg mb-2'>No Friends Yet</h3>
-        <p className='text-base-content opacity-70'>
-            Connect with Language partners below to start practicing together!
-        </p>
-    </div>
-  );
-};
+import { UsersIcon } from "lucide-react";
+import EmptyState from "./ui/EmptyState";
 
-export default NoFriendsFound
+const NoFriendsFound = ({ action, compact }) => (
+  <EmptyState
+    icon={UsersIcon}
+    compact={compact}
+    title="No language partners yet"
+    description="Send a friend request to a learner below. Once they accept, you can chat and call right here."
+    action={action}
+  />
+);
+
+export default NoFriendsFound;

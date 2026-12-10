@@ -1,59 +1,39 @@
-import React from 'react'
-import { LANGUAGE_TO_FLAG } from '../constants/index';
-import { Link } from 'react-router';
-import { getAvatarSrc } from '../lib/avatar';
+import { memo } from "react";
+import { Link } from "react-router";
+import { motion } from "framer-motion";
+import { MessageCircleIcon } from "lucide-react";
+import Avatar from "./ui/Avatar";
+import LanguageChip from "./ui/LanguageChip";
+import { fadeUp } from "../lib/motion";
 
-export function getLanguageFlag(language){
-    if (!language) return null;
-
-    const langLower = language.toLowerCase();
-    const countryCode = LANGUAGE_TO_FLAG[langLower]; 
-
-    if (countryCode) {
-        return (
-            <img
-                src={`https://flagcdn.com/24x18/${countryCode}.png`}
-                alt={`${langLower} flag`}
-                className='h-3 mr-1 inline-block'
-            />
-        );
-    }
-
-    return null;
-}
-
-const FriendCard = ({ friend }) => {
-  return (
-    <div className='card bg-base-200 hover:shadow-md transition-shadow'>
-      <div className='card-body p-4'>
-        
-        <div className='flex items-center gap-3 mb-3'>
-          <div className='avatar size-12'>
-            <div className='rounded-full'>
-              <img src={getAvatarSrc(friend)} alt={friend?.fullName} />
-            </div>
-          </div>
-          <h3 className='font-semibold truncate'>{friend?.fullName}</h3>
-        </div>
-
-        <div className='flex flex-wrap gap-1.5 mb-3'>
-          <span className='badge badge-secondary text-xs'>
-            {getLanguageFlag(friend?.nativeLanguage)}
-            Native: {friend?.nativeLanguage}
-          </span>
-          <span className='badge badge-outline text-xs'>
-            {getLanguageFlag(friend?.learningLanguage)}
-            Learning: {friend?.learningLanguage}
-          </span>
-        </div>
-
-        <Link to={`/chat/${friend?._id}`} className="btn btn-outline w-full">
-          Message
-        </Link>
-
+const FriendCard = ({ friend }) => (
+  <motion.article
+    variants={fadeUp}
+    whileHover={{ y: -2 }}
+    transition={{ type: "spring", stiffness: 400, damping: 30 }}
+    className="group surface flex flex-col p-4 transition-colors duration-200 hover:border-base-content/15 hover:bg-base-200"
+  >
+    <div className="flex items-center gap-3">
+      <Avatar user={friend} size="md" />
+      <div className="min-w-0">
+        <h3 className="truncate text-sm font-semibold tracking-tight">{friend?.fullName}</h3>
+        <p className="text-xs text-subtle">Language partner</p>
       </div>
     </div>
-  );
-}
 
-export default FriendCard;
+    <div className="mt-4 flex flex-wrap gap-1.5">
+      <LanguageChip language={friend?.nativeLanguage} variant="native" />
+      <LanguageChip language={friend?.learningLanguage} variant="learning" />
+    </div>
+
+    <Link
+      to={`/chat/${friend?._id}`}
+      className="btn btn-quiet btn-sm mt-4 w-full group-hover:border-primary/30 group-hover:text-primary"
+    >
+      <MessageCircleIcon className="size-4" strokeWidth={1.75} />
+      Message
+    </Link>
+  </motion.article>
+);
+
+export default memo(FriendCard);

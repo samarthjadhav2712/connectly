@@ -1,0 +1,56 @@
+# Daily MongoDB backup at 02:00 into its own persistent disk. Keeps 7 days.
+# Run one now:  kubectl -n connectly create job --from=cronjob/mongo-backup backup-now
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongo-backups
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mongo-backup
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: backup
+              image: mongo:7
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -e
+                  FILE=/backups/connectly-$(date +%Y%m%d-%H%M%S).archive.gz
+                  mongodump --uri="$MONGO_URL" --gzip --archive="$FILE"
+                  echo "Backup written: $FILE"
+                  find /backups -name '*.archive.gz' -mtime +7 -print -delete
+                  ls -lh /backups
+              env:
+                - name: MONGO_URL
+                  valueFrom:
+                    configMapKeyRef:
+                      name: backend-config
+                      key: MONGO_URL
+              resources:
+                requests: { cpu: 50m, memory: 64Mi }
+                limits: { cpu: 500m, memory: 256Mi }
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: mongo-backups

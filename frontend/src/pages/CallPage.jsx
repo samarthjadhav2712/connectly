@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router"; // FIX 1: Added useNavigate
-import useAuthUser from "../hooks/useAuthUser";
+import { Link, useParams, useNavigate } from "react-router";
+import { motion } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
-import { getStreamToken } from "../lib/api";
-import toast from "react-hot-toast"; // FIX 2: Added toast import
-import { getAvatarSrc } from "../lib/avatar";
-
-import { // FIX 3: Cleaned up formatting
+import toast from "react-hot-toast";
+import { PhoneOffIcon } from "lucide-react";
+import {
   StreamVideo,
   StreamVideoClient,
   StreamCall,
@@ -16,9 +14,14 @@ import { // FIX 3: Cleaned up formatting
   CallingState,
   useCallStateHooks,
 } from "@stream-io/video-react-sdk";
-
 import "@stream-io/video-react-sdk/dist/css/styles.css";
+
+import useAuthUser from "../hooks/useAuthUser";
+import { getStreamToken } from "../lib/api";
+import { getAvatarSrc } from "../lib/avatar";
 import PageLoader from "../components/PageLoader";
+import { LogoMark } from "../components/ui/Logo";
+import { EASE_OUT } from "../lib/motion";
 
 const STREAM_API_KEY = import.meta.env.VITE_STREAM_KEY;
 
@@ -37,18 +40,13 @@ const CallPage = () => {
   });
 
   useEffect(() => {
-    // These variables are declared here to be accessible in the cleanup function
     let videoClient;
     let callInstance;
 
     const initCall = async () => {
-      // FIX 4: Check for tokenData itself, not tokenData.token
-      // This prevents a crash if tokenData is undefined.
       if (!tokenData || !authUser || !callId) return;
 
       try {
-        console.log("Initializing Stream Video Client ....");
-
         const user = {
           id: authUser._id,
           name: authUser.fullName,
@@ -58,14 +56,11 @@ const CallPage = () => {
         videoClient = new StreamVideoClient({
           apiKey: STREAM_API_KEY,
           user,
-          token: tokenData.token, // Now it's safe to access .token
+          token: tokenData.token,
         });
 
         callInstance = videoClient.call("default", callId);
-
         await callInstance.join({ create: true });
-
-        console.log("Joined Call Successfully !");
 
         setClient(videoClient);
         setCall(callInstance);
@@ -76,22 +71,46 @@ const CallPage = () => {
         setIsConnecting(false);
       }
     };
-    
+
     initCall();
 
-    // FIX 5: Add cleanup function to leave the call and disconnect
     return () => {
-      console.log("Cleaning up call...");
       callInstance?.leave();
       videoClient?.disconnectUser();
     };
   }, [tokenData, authUser, callId]);
 
-  if (isLoading || isConnecting) return <PageLoader />;
+  if (isLoading || isConnecting) return <PageLoader label="Joining call" />;
 
   return (
-    <div className="h-screen flex flex-col items-center justify-center">
-      <div className="relative">
+    <div className="connectly-call relative flex h-dvh flex-col overflow-hidden bg-[#07070a] text-zinc-100">
+      {/* ambient stage light */}
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+        <div className="glow-primary absolute -top-40 left-1/2 h-[480px] w-[900px] -translate-x-1/2 opacity-60" />
+      </div>
+
+      <header className="relative z-10 flex h-16 items-center justify-between px-4 sm:px-6">
+        <Link to="/" className="flex items-center gap-2.5" aria-label="Connectly home">
+          <LogoMark className="size-7" />
+          <span className="text-[15px] font-semibold tracking-[-0.03em]">Connectly</span>
+        </Link>
+        {client && call && (
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-medium text-zinc-300">
+            <span className="relative flex size-2">
+              <span className="absolute inline-flex size-full animate-pulse-ring rounded-full bg-red-500" />
+              <span className="relative inline-flex size-2 rounded-full bg-red-500" />
+            </span>
+            Live
+          </span>
+        )}
+      </header>
+
+      <motion.div
+        initial={{ opacity: 0, scale: 0.985 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.5, ease: EASE_OUT }}
+        className="relative z-10 flex min-h-0 flex-1 flex-col"
+      >
         {client && call ? (
           <StreamVideo client={client}>
             <StreamCall call={call}>
@@ -99,11 +118,27 @@ const CallPage = () => {
             </StreamCall>
           </StreamVideo>
         ) : (
-          <div className="flex items-center justify-center h-full">
-            <p>Could not initialize call. Please refresh or try again later.</p>
+          <div className="grid flex-1 place-items-center p-6 text-center">
+            <div className="max-w-sm">
+              <div className="mx-auto mb-5 grid size-12 place-items-center rounded-2xl border border-white/10 bg-white/5">
+                <PhoneOffIcon className="size-5 text-zinc-400" strokeWidth={1.75} />
+              </div>
+              <h1 className="text-[15px] font-semibold">Couldn't start the call</h1>
+              <p className="mt-1.5 text-sm text-zinc-400">
+                Please refresh the page or try again in a moment. Check that your camera and microphone are available.
+              </p>
+              <div className="mt-6 flex justify-center gap-2">
+                <button type="button" onClick={() => window.location.reload()} className="btn btn-primary btn-sm">
+                  Try again
+                </button>
+                <Link to="/" className="btn btn-sm border-white/10 bg-white/5 text-zinc-100 hover:bg-white/10">
+                  Back home
+                </Link>
+              </div>
+            </div>
           </div>
         )}
-      </div>
+      </motion.div>
     </div>
   );
 };
@@ -111,18 +146,25 @@ const CallPage = () => {
 const CallContent = () => {
   const { useCallCallingState } = useCallStateHooks();
   const callingState = useCallCallingState();
+  const navigate = useNavigate();
 
-  const navigate = useNavigate(); // This now works thanks to FIX 1
+  // Navigate in an effect: calling navigate() during render is a React anti-pattern.
+  useEffect(() => {
+    if (callingState === CallingState.LEFT) navigate("/");
+  }, [callingState, navigate]);
 
-  if (callingState === CallingState.LEFT) {
-    navigate("/");
-    return null; // Return null after navigation
-  }
+  if (callingState === CallingState.LEFT) return null;
 
   return (
-    <StreamTheme>
-      <SpeakerLayout />
-      <CallControls />
+    <StreamTheme className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 px-2 sm:px-6">
+        <SpeakerLayout participantsBarPosition="bottom" />
+      </div>
+      <div className="flex justify-center px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3">
+        <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-2 py-1 shadow-float backdrop-blur-xl">
+          <CallControls />
+        </div>
+      </div>
     </StreamTheme>
   );
 };

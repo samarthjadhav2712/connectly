@@ -47,7 +47,14 @@ const userSchema = new mongoose.Schema({
             default : [],
         }
     ],
-} , {timestamps:true});
+} , {
+    timestamps:true,
+    // Never send the password hash to clients, even if a query forgets to exclude it.
+    toJSON: { transform: (_doc, ret) => { delete ret.password; return ret; } },
+});
+
+// Recommendations filter on onboarded users.
+userSchema.index({ isOnBoarded: 1 });
 
  // pre hook to hash password before saving to db .
 userSchema.pre("save" , async function(next){

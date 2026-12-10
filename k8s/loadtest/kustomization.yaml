@@ -1,0 +1,16 @@
+# Load test (run on demand, not managed by ArgoCD):
+#   kubectl delete -k k8s/loadtest --ignore-not-found
+#   kubectl apply -k k8s/loadtest
+#   kubectl -n connectly logs -f job/load-test
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: connectly
+
+resources:
+  - job.yaml
+
+configMapGenerator:
+  - name: load-test-script
+    files:
+      - load-test.js

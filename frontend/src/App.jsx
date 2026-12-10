@@ -1,85 +1,112 @@
-import React from 'react'
-import { Routes , Route} from 'react-router'
-import HomePage from './pages/HomePage.jsx'
-import SignUpPage from './pages/SignUpPage.jsx'
-import LoginPage from './pages/LoginPage.jsx'
-import NotificationPage from './pages/NotificationPage.jsx'
-import CallPage from './pages/CallPage.jsx'
-import ChatPage from './pages/ChatPage.jsx'
-import OnBoardingPage from './pages/OnBoardingPage.jsx'
-import toast, { Toaster } from 'react-hot-toast'
-import { Navigate } from 'react-router'
-import PageLoader from './components/PageLoader.jsx'
-import useAuthUser from './hooks/useAuthUser.js'
-import Layout from './components/Layout.jsx'
-import { useThemeStore } from './store/useThemeStore.jsx'
-import FriendsPage from './pages/FriendsPage.jsx'
+import { Routes, Route, Navigate } from "react-router";
+import { Toaster } from "react-hot-toast";
+import HomePage from "./pages/HomePage.jsx";
+import SignUpPage from "./pages/SignUpPage.jsx";
+import LoginPage from "./pages/LoginPage.jsx";
+import NotificationPage from "./pages/NotificationPage.jsx";
+import CallPage from "./pages/CallPage.jsx";
+import ChatPage from "./pages/ChatPage.jsx";
+import OnBoardingPage from "./pages/OnBoardingPage.jsx";
+import FriendsPage from "./pages/FriendsPage.jsx";
+import LandingPage from "./pages/LandingPage.jsx";
+import NotFoundPage from "./pages/NotFoundPage.jsx";
+import PageLoader from "./components/PageLoader.jsx";
+import Layout from "./components/Layout.jsx";
+import useAuthUser from "./hooks/useAuthUser.js";
 
 const App = () => {
-  const {theme} = useThemeStore();
-  const {isLoading , authUser} = useAuthUser();
+  const { isLoading, authUser } = useAuthUser();
 
-  if(isLoading)return <PageLoader/>;
+  if (isLoading) return <PageLoader />;
 
   const isAuthenticated = Boolean(authUser);
-  const isOnBoarded = authUser ?.isOnBoarded;
+  const isOnBoarded = authUser?.isOnBoarded;
+  const gate = <Navigate to={!isAuthenticated ? "/login" : "/onboarding"} />;
 
   return (
-    <div className='h-screen' data-theme={theme}>
-        <Routes>
-          <Route
-           path = "/" 
-           element = {
-            isAuthenticated && isOnBoarded ?(
+    <>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            isAuthenticated && isOnBoarded ? (
               <Layout showSidebar={true}>
-              <HomePage/>
+                <HomePage />
               </Layout>
-               ):(
-              <Navigate to = {!isAuthenticated ? "login" : "/onboarding"}/>)
-          }></Route>
-          <Route path = "/signup" element = {!isAuthenticated ? <SignUpPage/> : <Navigate to ={isOnBoarded ? "/" : "/onboarding"}/>}></Route>
-          <Route path = "/login" element = {!isAuthenticated ? <LoginPage/> :  <Navigate to ={isOnBoarded ? "/" : "/onboarding"}/>}></Route>
-          <Route path = "/notifications" element = {isAuthenticated && isOnBoarded ?
-             (
-              <Layout showSidebar={true}>
-             <NotificationPage/>
-             </Layout>
+            ) : !isAuthenticated ? (
+              <LandingPage />
+            ) : (
+              <Navigate to="/onboarding" />
             )
-             :
-            (<Navigate to ={!isAuthenticated ? "/login" : "/onboarding"}/>)}></Route>
-          <Route path = "/call/:id" element = {isAuthenticated && isOnBoarded ?(<CallPage/>) 
-           :
-          ( <Navigate to ={!isAuthenticated ? "/login" : "/onboarding"}/>)}></Route>
-          <Route path = "/chat/:id" element = {
-            isAuthenticated && isOnBoarded?(
-              <Layout>
-                <ChatPage/>
+          }
+        />
+        <Route
+          path="/signup"
+          element={!isAuthenticated ? <SignUpPage /> : <Navigate to={isOnBoarded ? "/" : "/onboarding"} />}
+        />
+        <Route
+          path="/login"
+          element={!isAuthenticated ? <LoginPage /> : <Navigate to={isOnBoarded ? "/" : "/onboarding"} />}
+        />
+        <Route
+          path="/notifications"
+          element={
+            isAuthenticated && isOnBoarded ? (
+              <Layout showSidebar={true}>
+                <NotificationPage />
               </Layout>
-            ):(
-              <Navigate to={!isAuthenticated ? "/login" : "/onboarding"}/>
+            ) : (
+              gate
             )
-            }></Route>
-          <Route path = "/onboarding" element = {isAuthenticated ?(
-            !isOnBoarded?(
-            <OnBoardingPage/>
-            ):(
-              <Navigate to="/"/>
-              )):(
-                 <Navigate to="/login"/>  
-              )}></Route>
-
-              <Route path = "/friends" element = {isAuthenticated && isOnBoarded ?
-             (
+          }
+        />
+        <Route path="/call/:id" element={isAuthenticated && isOnBoarded ? <CallPage /> : gate} />
+        <Route
+          path="/chat/:id"
+          element={
+            isAuthenticated && isOnBoarded ? (
+              <Layout fullBleed>
+                <ChatPage />
+              </Layout>
+            ) : (
+              gate
+            )
+          }
+        />
+        <Route
+          path="/onboarding"
+          element={
+            isAuthenticated ? !isOnBoarded ? <OnBoardingPage /> : <Navigate to="/" /> : <Navigate to="/login" />
+          }
+        />
+        <Route
+          path="/friends"
+          element={
+            isAuthenticated && isOnBoarded ? (
               <Layout showSidebar={true}>
-             <FriendsPage/>
-             </Layout>
+                <FriendsPage />
+              </Layout>
+            ) : (
+              gate
             )
-             :
-            (<Navigate to ={!isAuthenticated ? "/login" : "/onboarding"}/>)}></Route>
-        </Routes>
-        <Toaster/>
-    </div>    
-  )
-}
+          }
+        />
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
 
-export default App
+      <Toaster
+        position="bottom-right"
+        gutter={8}
+        toastOptions={{
+          duration: 3500,
+          className:
+            "!bg-base-200 !text-base-content !text-sm !rounded-xl !border !border-base-content/10 !shadow-float !px-3.5 !py-2.5",
+          success: { iconTheme: { primary: "oklch(var(--p))", secondary: "oklch(var(--pc))" } },
+          error: { iconTheme: { primary: "oklch(var(--er))", secondary: "oklch(var(--b1))" } },
+        }}
+      />
+    </>
+  );
+};
+
+export default App;

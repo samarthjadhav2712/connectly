@@ -1,19 +1,19 @@
-import express from 'express';
-import { login, logout, signup , onBoard } from '../controllers/authController.js';
-import { protectedRoute } from '../middleware/authMiddleware.js';
+import express from "express";
+import { login, logout, signup, onBoard, me } from "../controllers/authController.js";
+import { protectedRoute } from "../middleware/authMiddleware.js";
+import { validate, schemas } from "../middleware/validate.js";
+import { loginLimiter, signupLimiter } from "../middleware/rateLimit.js";
+import { asyncHandler } from "../lib/httpError.js";
 
 const router = express.Router();
 
-// auth routes
-router.post('/login', login);
-router.post('/signup', signup);
-router.post('/logout', logout);
+router.post("/login", loginLimiter, validate(schemas.login), asyncHandler(login));
+router.post("/signup", signupLimiter, validate(schemas.signup), asyncHandler(signup));
+router.post("/logout", asyncHandler(logout));
 
-router.post("/onBoarding", protectedRoute , onBoard);
+router.post("/onBoarding", protectedRoute, validate(schemas.onboarding), asyncHandler(onBoard));
 
-// check if user is logged in or not !
-router.get("/me",protectedRoute,(req,res)=>{
-    res.status(200).json({success: true , user : req.user});
-});
+// Is the user logged in?
+router.get("/me", protectedRoute, me);
 
 export default router;

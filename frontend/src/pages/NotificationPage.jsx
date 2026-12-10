@@ -1,144 +1,163 @@
-import React from 'react'; // Added React import
-import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query"; 
-import { getFriendRequests, acceptFriendRequest } from "../lib/api"; 
-import { MessageSquareIcon, UserCheckIcon, BellIcon, ClockIcon } from "lucide-react"; 
+import { Link } from "react-router";
+import { AnimatePresence, motion } from "framer-motion";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import toast from "react-hot-toast";
+import { CheckIcon, LoaderIcon, MessageCircleIcon, SparklesIcon, UserPlusIcon } from "lucide-react";
+import { acceptFriendRequest } from "../lib/api";
+import useFriendRequests from "../hooks/useFriendRequests";
 import NoNotificationsFound from "../components/NoNotificationsFound";
-import { getAvatarSrc } from "../lib/avatar";
+import PageHeader, { SectionHeader } from "../components/ui/PageHeader";
+import Avatar from "../components/ui/Avatar";
+import LanguageChip from "../components/ui/LanguageChip";
+import { RowSkeleton } from "../components/ui/Skeletons";
+import { EASE_OUT, stagger } from "../lib/motion";
+
+const row = {
+  hidden: { opacity: 0, y: 8 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.4, ease: EASE_OUT } },
+  exit: { opacity: 0, x: 24, transition: { duration: 0.25, ease: EASE_OUT } },
+};
 
 const NotificationPage = () => {
-    const queryClient = useQueryClient();
+  const queryClient = useQueryClient();
+  const { data: friendRequests, isLoading } = useFriendRequests();
 
-    const { data: friendRequests, isLoading } = useQuery({
-        queryKey: ["friendRequests"],
-        queryFn: getFriendRequests,
-    });
+  const {
+    mutate: acceptRequestMutation,
+    isPending,
+    variables: pendingId,
+  } = useMutation({
+    mutationFn: acceptFriendRequest,
+    onSuccess: () => {
+      toast.success("You're now connected");
+      queryClient.invalidateQueries({ queryKey: ["friendRequests"] });
+      queryClient.invalidateQueries({ queryKey: ["friends"] });
+    },
+    onError: (error) => toast.error(error?.response?.data?.message || "Couldn't accept the request"),
+  });
 
-    const { mutate: acceptRequestMutation, isPending } = useMutation({
-        mutationFn: acceptFriendRequest, 
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ["friendRequests"] });
-            queryClient.invalidateQueries({ queryKey: ["friends"] });
-        },
-    });
+  const incomingRequests = friendRequests?.incomingReqs || [];
+  const acceptedRequests = friendRequests?.acceptedReqs || [];
+  const isEmpty = incomingRequests.length === 0 && acceptedRequests.length === 0;
 
-    const incomingRequests = friendRequests?.incomingReqs || [];
-    const acceptedRequests = friendRequests?.acceptedReqs || [];
+  return (
+    <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+      <PageHeader
+        eyebrow="Inbox"
+        title="Notifications"
+        description="Friend requests waiting for you, and people who accepted yours."
+      />
 
-    return (
-        <div className="p-4 sm:p-6 lg:p-8">
-            <div className="container mx-auto max-w-4xl space-y-8">
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight mb-6">Notifications</h1>
+      <div className="mt-8 space-y-10">
+        {isLoading ? (
+          <div className="space-y-3" role="status" aria-label="Loading notifications">
+            <RowSkeleton />
+            <RowSkeleton />
+            <RowSkeleton />
+          </div>
+        ) : isEmpty ? (
+          <NoNotificationsFound
+            action={
+              <Link to="/" className="btn btn-quiet btn-sm">
+                Find learners
+              </Link>
+            }
+          />
+        ) : (
+          <>
+            {incomingRequests.length > 0 && (
+              <section aria-labelledby="requests-heading">
+                <SectionHeader
+                  title={
+                    <span id="requests-heading" className="flex items-center gap-2">
+                      <UserPlusIcon className="size-4 text-primary" strokeWidth={2} />
+                      Friend requests
+                    </span>
+                  }
+                  count={incomingRequests.length}
+                />
+                <motion.ul variants={stagger(0.05)} initial="hidden" animate="show" className="space-y-2.5">
+                  <AnimatePresence initial={false}>
+                    {incomingRequests.map((request) => {
+                      const busy = isPending && pendingId === request._id;
+                      return (
+                        <motion.li
+                          key={request._id}
+                          layout
+                          variants={row}
+                          exit="exit"
+                          className="surface flex flex-col gap-4 p-4 sm:flex-row sm:items-center"
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                            <Avatar user={request.sender} size="lg" />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold">{request.sender?.fullName}</p>
+                              <p className="text-xs text-subtle">wants to practise with you</p>
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                <LanguageChip language={request.sender?.nativeLanguage} variant="native" />
+                                <LanguageChip language={request.sender?.learningLanguage} variant="learning" />
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm w-full sm:w-auto"
+                            disabled={busy}
+                            onClick={() => acceptRequestMutation(request._id)}
+                          >
+                            {busy ? (
+                              <LoaderIcon className="size-4 animate-spin" />
+                            ) : (
+                              <CheckIcon className="size-4" strokeWidth={2.25} />
+                            )}
+                            Accept
+                          </button>
+                        </motion.li>
+                      );
+                    })}
+                  </AnimatePresence>
+                </motion.ul>
+              </section>
+            )}
 
-                {isLoading ? (
-                    <div className="flex justify-center py-12">
-                        <span className="loading loading-spinner loading-lg"></span>
-                    </div>
-                ) : (
-                    <>
-                        {incomingRequests.length > 0 && (
-                            <section className="space-y-4">
-                                <h2 className="text-xl font-semibold flex items-center gap-2">
-                                    {/* UserCheckIcon is now imported */}
-                                    <UserCheckIcon className="h-5 w-5 text-primary" />
-                                    Friend Requests
-                                    <span className="badge badge-primary ml-2">{incomingRequests.length}</span>
-                                </h2>
-
-                                <div className="space-y-3">
-                                    {incomingRequests.map((request) => (
-                                        <div
-                                            key={request._id}
-                                            className="card bg-base-200 shadow-sm hover:shadow-md transition-shadow"
-                                        >
-                                            <div className="card-body p-4">
-                                                <div className="flex items-center justify-between">
-                                                    <div className="flex items-center gap-3">
-                                                        <div className="avatar w-14 h-14 rounded-full bg-base-300">
-                                                            {/* Added rounded-full to the img div for consistency */}
-                                                            <div className='rounded-full'>
-                                                                <img src={getAvatarSrc(request.sender)} alt={request.sender.fullName} />
-                                                            </div>
-                                                        </div>
-                                                        <div>
-                                                            <h3 className="font-semibold">{request.sender.fullName}</h3>
-                                                            <div className="flex flex-wrap gap-1.5 mt-1">
-                                                                <span className="badge badge-secondary badge-sm">
-                                                                    Native: {request.sender.nativeLanguage}
-                                                                </span>
-                                                                <span className="badge badge-outline badge-sm">
-                                                                    Learning: {request.sender.learningLanguage}
-                                                                </span>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-
-                                                    {/* FIX 2: Changed onClick to use the mutation function */}
-                                                    <button 
-                                                        className="btn btn-primary btn-sm" 
-                                                        disabled={isPending} 
-                                                        onClick={() => acceptRequestMutation(request._id)}
-                                                    >
-                                                        Accept
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            </section>
-                        )}
-
-                        {/* ACCEPTED REQS NOTIFICATIONS */}
-                        {acceptedRequests.length > 0 && (
-                            <section className="space-y-4">
-                                <h2 className="text-xl font-semibold flex items-center gap-2">
-                                    {/* BellIcon is now imported */}
-                                    <BellIcon className="h-5 w-5 text-success" />
-                                    New Connections
-                                </h2>
-
-                                <div className="space-y-3">
-                                    {acceptedRequests.map((notification) => (
-                                        <div key={notification._id} className="card bg-base-200 shadow-sm">
-                                            <div className="card-body p-4">
-                                                <div className="flex items-start gap-3">
-                                                    <div className="avatar mt-1 size-10 rounded-full">
-                                                        {/* Added rounded-full to the img div for consistency */}
-                                                        <div className='rounded-full'>
-                                                            <img src={getAvatarSrc(notification.recipient)} alt={notification.recipient.fullName} />
-                                                        </div>
-                                                    </div>
-                                                    <div className="flex-1">
-                                                        <h3 className="font-semibold">{notification.recipient.fullName}</h3>
-                                                        <p className="text-sm my-1">
-                                                            {notification.recipient.fullName} accepted your friend request
-                                                        </p>
-                                                        <p className="text-xs flex items-center opacity-70">
-                                                            {/* ClockIcon is now imported */}
-                                                            <ClockIcon className="h-3 w-3 mr-1" />
-                                                            Recently
-                                                        </p>
-                                                    </div>
-                                                    <div className="badge badge-success">
-                                                        <MessageSquareIcon className="h-3 w-3 mr-1" />
-                                                        New Friend
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            </section>
-                        )}
-
-                        {incomingRequests.length === 0 && acceptedRequests.length === 0 && (
-                            <NoNotificationsFound />
-                        )}
-                    </>
-                )}
-            </div>
-        </div>
-    )
-}
+            {acceptedRequests.length > 0 && (
+              <section aria-labelledby="connections-heading">
+                <SectionHeader
+                  title={
+                    <span id="connections-heading" className="flex items-center gap-2">
+                      <SparklesIcon className="size-4 text-secondary" strokeWidth={2} />
+                      New connections
+                    </span>
+                  }
+                />
+                <motion.ul variants={stagger(0.05)} initial="hidden" animate="show" className="space-y-2.5">
+                  {acceptedRequests.map((notification) => (
+                    <motion.li key={notification._id} variants={row} className="surface flex items-center gap-3.5 p-4">
+                      <Avatar user={notification.recipient} size="md" />
+                      <p className="min-w-0 flex-1 text-sm text-muted">
+                        <span className="font-semibold text-base-content">{notification.recipient?.fullName}</span>{" "}
+                        accepted your friend request.
+                      </p>
+                      {notification.recipient?._id && (
+                        <Link
+                          to={`/chat/${notification.recipient._id}`}
+                          className="btn btn-quiet btn-sm shrink-0"
+                          aria-label={`Message ${notification.recipient?.fullName}`}
+                        >
+                          <MessageCircleIcon className="size-4" strokeWidth={1.75} />
+                          <span className="hidden sm:inline">Message</span>
+                        </Link>
+                      )}
+                    </motion.li>
+                  ))}
+                </motion.ul>
+              </section>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
 
 export default NotificationPage;

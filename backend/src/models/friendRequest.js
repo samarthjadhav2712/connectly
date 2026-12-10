@@ -23,6 +23,12 @@ const friendRequestSchema = new mongoose.Schema(
   }
 );
 
+// One request per sender -> recipient pair (also stops double-click races).
+friendRequestSchema.index({ sender: 1, recipient: 1 }, { unique: true });
+// "My incoming requests" and "my outgoing requests" lookups.
+friendRequestSchema.index({ recipient: 1, status: 1 });
+friendRequestSchema.index({ sender: 1, status: 1 });
+
 const FriendRequest = mongoose.model("FriendRequest", friendRequestSchema);
 
 export default FriendRequest;

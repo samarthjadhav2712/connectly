@@ -1,0 +1,97 @@
+# CI/CD for Connectly. Runs on a self-hosted runner on your own machine
+# (see docs/04-ci-cd-and-argocd.md), so images are built straight into minikube.
+#
+#   Pull request -> test backend, lint + build frontend
+#   Push to main -> the same, then build images, bump the tag in
+#                   k8s/app/kustomization.yaml and push it; ArgoCD deploys it.
+
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write # needed to push the image-tag commit
+
+defaults:
+  run:
+    shell: bash # Git Bash on Windows
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: self-hosted
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  frontend:
+    name: Frontend lint + build
+    runs-on: self-hosted
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  deploy:
+    name: Build images + deploy
+    needs: [backend, frontend]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    concurrency: deploy # one deploy at a time
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the image tag (short commit SHA)
+        run: echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Build images inside minikube
+        run: bash scripts/build-images.sh "$TAG"
+
+      - name: Point the Kubernetes manifests at the new tag
+        run: bash scripts/set-image-tag.sh "$TAG"
+
+      - name: Commit and push the new tag (GitOps)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add k8s/app/kustomization.yaml
+          git commit -m "deploy: images $TAG [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+      - name: Ask ArgoCD to sync now and wait for the rollout
+        run: |
+          kubectl -n argocd annotate application connectly argocd.argoproj.io/refresh=normal --overwrite
+          for i in $(seq 1 60); do
+            IMAGE=$(kubectl -n connectly get deploy backend -o jsonpath='{.spec.template.spec.containers[0].image}')
+            [ "$IMAGE" = "connectly-backend:$TAG" ] && break
+            sleep 5
+          done
+          kubectl -n connectly rollout status deploy/backend --timeout=5m
+          kubectl -n connectly rollout status deploy/frontend --timeout=5m

@@ -1,163 +1,104 @@
-import { upsertStreamUser } from '../lib/stream.js';
-import User from '../models/user.js';
-import jwt from 'jsonwebtoken';
+import jwt from "jsonwebtoken";
+import User from "../models/user.js";
+import { upsertStreamUser } from "../lib/stream.js";
+import { config } from "../config/env.js";
+import { HttpError } from "../lib/httpError.js";
+import { cacheDel, keys } from "../lib/cache.js";
+import { revokeToken } from "../middleware/authMiddleware.js";
+import { signupsTotal } from "../lib/metrics.js";
 
-const getCookieOptions = () => ({
+const SESSION_DAYS = 7;
+
+const cookieOptions = () => ({
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'strict',
-    path: '/',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    secure: config.cookieSecure,
+    sameSite: config.cookieSameSite,
+    path: "/",
+    maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000,
 });
 
+function startSession(res, userId) {
+    const token = jwt.sign({ userId }, config.JWT_SECRET, { expiresIn: `${SESSION_DAYS}d` });
+    res.cookie("jwt", token, cookieOptions());
+}
+
 export async function login(req, res) {
-    try{
-        const {email , password} = req.body;
-        if(!email || !password) {
-            return res.status(400).json({message : "All fields are required !"});
-        }
+    const { email, password } = req.body;
+    const user = await User.findOne({ email });
 
-        const user = await User.findOne({email});
-
-        if(!user){
-            return res.status(404).json({message : "Invalid email !"});
-        }
-
-        const isPasswordCorrect = await user.matchPassword(password); 
-        if(!isPasswordCorrect) return res.status(401).json({message : "Invalid password !"});
-
-         // generate jwt token for the user
-        const token = jwt.sign({userId  : user._id} , process.env.JWT_SECRET , {expiresIn : '7d'});
-
-        // set token in httpOnly cookie
-        res.cookie("jwt" , token , getCookieOptions());
-        console.log("Cookie options:", getCookieOptions());
-console.log("Cookie being set:", token.substring(0, 20));
-
-        res.status(200).json({message : "success" , user});
+    // Same answer for unknown email and wrong password, so the endpoint
+    // can't be used to find out which emails have accounts.
+    if (!user || !(await user.matchPassword(password))) {
+        throw new HttpError(401, "Invalid email or password");
     }
-    catch(err){
-        console.log("Enter in login controller " , error.message);
-        res.status(500).json({message : "Internal server error !"});
-    }
+
+    startSession(res, user._id);
+    res.status(200).json({ message: "success", user });
 }
 
 export async function signup(req, res) {
     const { fullName, email, password } = req.body;
+
+    if (await User.exists({ email })) {
+        throw new HttpError(400, "User already exists with this email");
+    }
+
+    const randomId = Math.floor(Math.random() * 100) + 1;
+    let newUser;
     try {
-        // validations 
-        if (!fullName || !email || !password) {
-            return res.status(400).json({ message: "All fields are required" });
-        }
-
-        if (password.length < 6) {
-            return res.status(400).json({ message: "Password must be at least 6 characters long" });
-        }
-
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-        if (!emailRegex.test(email)) {
-            return res.status(400).json({ message: "Invalid email format" });
-        }
-
-        // check if user already exists
-        const existingUser = await User.findOne({ email });
-        if (existingUser) {
-            return res.status(400).json({ message: "User already exists with this email" });
-        }
-
-        const randomId = Math.floor(Math.random() * 100) + 1;
-
-        const profilePicUrl = `https://avatar.iran.liara.run/public/${randomId}`;
-
-        const newUser = await User.create({
+        newUser = await User.create({
             fullName,
             email,
             password,
-            profilePic: profilePicUrl, // 3. Use the new random URL
+            profilePic: `https://avatar.iran.liara.run/public/${randomId}`,
         });
-
-        try {
-            await upsertStreamUser([{
-                id: newUser._id.toString(),
-                name: newUser.fullName,
-                image: newUser.profilePic || ""
-            }]);
-            console.log(`Stream user created for ${newUser.fullName}`);
-        }
-        catch (err) {
-            console.log("Error creating Stream User :", err);
-        }
-
-        // generate jwt token for the user
-        const token = jwt.sign({ userId: newUser._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
-
-        // set token in httpOnly cookie
-        res.cookie("jwt", token, getCookieOptions());
-
-        res.status(201).json({ success: true, user: newUser });
+    } catch (err) {
+        // Two sign-ups with the same email at the same moment: the unique index wins.
+        if (err.code === 11000) throw new HttpError(400, "User already exists with this email");
+        throw err;
     }
-    catch (err) {
-        console.error("Signup error: ", err);
-        res.status(500).json({ message: "Server error. Please try again later." });
-    }
+
+    await upsertStreamUser(newUser);
+    signupsTotal.inc();
+
+    startSession(res, newUser._id);
+    res.status(201).json({ success: true, user: newUser });
 }
 
 export async function logout(req, res) {
-    res.clearCookie("jwt", getCookieOptions());
-    res.status(200).json({success: true , message : "Logout successfully !"});
+    const token = req.cookies?.jwt;
+    if (token) await revokeToken(token);
+    // clearCookie must not carry maxAge, or Express warns / it may not clear.
+    const { maxAge: _maxAge, ...clearOptions } = cookieOptions();
+    res.clearCookie("jwt", clearOptions);
+    res.status(200).json({ success: true, message: "Logout successfully !" });
 }
 
-export async function onBoard(req , res){
-    try{
-        const userId = req.user._id;
+export async function onBoard(req, res) {
+    const { fullName, bio, nativeLanguage, learningLanguage, location, profilePic } = req.body;
 
-        const {fullName , bio , nativeLanguage , learningLanguage , location , profilePic } = req.body;
-
-        if(!fullName || !bio || !nativeLanguage || !learningLanguage || !location){
-            return res.status(400).json({
-                message : "All fields are required" , 
-                missingFields : [
-                    !fullName && "fullName",
-                    !bio && "bio" , 
-                    !nativeLanguage && "nativeLanguage",
-                    !learningLanguage && "learningLanguage",
-                    !location && "location",
-                ].filter(Boolean),
-            });
-        }
-
-        const updatedUser = await User.findByIdAndUpdate(userId , {
-            fullName: fullName,
-            bio: bio,
-            nativeLanguage: nativeLanguage,
-            learningLanguage: learningLanguage,
-            location: location,
+    const updatedUser = await User.findByIdAndUpdate(
+        req.user._id,
+        {
+            fullName,
+            bio,
+            nativeLanguage,
+            learningLanguage,
+            location,
             ...(profilePic ? { profilePic } : {}),
-            isOnBoarded : true,
-        } , {new : true})
+            isOnBoarded: true,
+        },
+        { new: true }
+    );
 
-        if(!updatedUser)return res.status(404).json({message : "User not found"});
+    if (!updatedUser) throw new HttpError(404, "User not found");
 
-        try{
-        // update the user in Stream 
-        await upsertStreamUser([
-            {
-                id : updatedUser._id.toString(),
-                name : updatedUser.fullName,
-                image : updatedUser.profilePic || "",
-            },
-        ]);
-        console.log(`Stream user updated after onBoarding for ${updatedUser.fullName}`);
-        }
-        catch(err){
-             console.log(`Error updating user during onBoarding for ${updatedUser.fullName}`);
-        }
+    await cacheDel(keys.authUser(req.user.id));
+    await upsertStreamUser(updatedUser);
 
-        res.status(200).json({success : true , user : updatedUser});
-    }
-    catch(error){
-        console.log("Onboarding error ",error);
-          res.status(500).json({message : "Internal server error"});
-    }
+    res.status(200).json({ success: true, user: updatedUser });
+}
+
+export function me(req, res) {
+    res.status(200).json({ success: true, user: req.user });
 }

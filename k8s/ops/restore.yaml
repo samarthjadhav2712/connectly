@@ -1,0 +1,30 @@
+# RESTORE the newest backup into the live "connectly" database.
+# WARNING: --drop replaces the current collections with the backup's contents.
+# Not managed by ArgoCD; run by hand only when you really need it:
+#   kubectl apply -f k8s/ops/restore.yaml
+#   kubectl -n connectly logs -f pod/mongo-restore
+#   kubectl -n connectly delete pod mongo-restore
+# To restore a specific file, replace the F=... line with F=/backups/<file name>.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mongo-restore
+  namespace: connectly
+spec:
+  restartPolicy: Never
+  containers:
+    - name: restore
+      image: mongo:7
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          set -e
+          ls -lh /backups
+          F=$(ls -t /backups/*.archive.gz | head -1)
+          echo "Restoring $F"
+          mongorestore --uri=mongodb://mongo:27017 --gzip --archive="$F" --drop
+      volumeMounts:
+        - { name: backups, mountPath: /backups }
+  volumes:
+    - name: backups
+      persistentVolumeClaim: { claimName: mongo-backups }
